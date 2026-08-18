@@ -1,0 +1,6 @@
+# dsh-check-version plugin layer.
+# Installs one plugin row. Its Node half registers the version-check endpoint;
+# its browser half (dsh.client) adds the Settings header action.
+- insert:
+    - id: check-version
+      name: dsh-check-version
