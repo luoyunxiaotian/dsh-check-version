@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 
     const React = require('react');
-    const { useCallback, useEffect, useRef, useState } = React;
+    const { useCallback, useRef, useState } = React;
 
     const NS = 'checkVersion';
 
@@ -32,9 +32,9 @@ window.__ModuleLoader__.load({
       error: '检查失败',
       update: '立即更新',
       updating: '更新中…',
-      updateConfirm: '即将下载最新源码并覆盖当前安装，更新完成后服务会自动重启。确定继续吗？',
-      restarting: '更新完成，服务正在重启（安装依赖并构建可能需要几分钟）…',
-      updated: '已更新到版本：',
+      updateConfirm: '即将下载最新源码并覆盖当前安装，更新完成后需手动重启 dsh 服务。确定继续吗？',
+      updated: '更新完成',
+      restartManual: '更新完成，请手动重启 dsh 服务以生效',
       updateError: '更新失败',
     };
 
@@ -46,24 +46,15 @@ window.__ModuleLoader__.load({
       error: 'Check failed',
       update: 'Update now',
       updating: 'Updating…',
-      updateConfirm: 'This will download the latest source and replace the current installation; the service will restart when finished. Continue?',
-      restarting: 'Update complete — restarting the service (installing dependencies and building may take a few minutes)…',
-      updated: 'Updated to version:',
+      updateConfirm: 'This will download the latest source and replace the current installation; you must restart the dsh service when it finishes. Continue?',
+      updated: 'Update complete',
+      restartManual: 'Update complete — please restart the dsh service for it to take effect',
       updateError: 'Update failed',
     };
 
     function CheckVersionAction({ t }) {
       const [view, setView] = useState({ status: 'idle' });
-      const pollRef = useRef(null);
       const logsRef = useRef([]);
-
-      const stopPolling = useCallback(() => {
-        if (pollRef.current) {
-          clearInterval(pollRef.current);
-          pollRef.current = null;
-        }
-      }, []);
-      useEffect(() => stopPolling, [stopPolling]);
 
       const check = useCallback(async () => {
         setView({ status: 'checking' });
@@ -89,28 +80,6 @@ window.__ModuleLoader__.load({
           });
         }
       }, []);
-
-      const waitForServer = useCallback(() => {
-        stopPolling();
-        pollRef.current = setInterval(async () => {
-          try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
-            const response = await fetch('/api/dsh-check-version', {
-              headers: { Accept: 'application/json' },
-              signal: controller.signal,
-            });
-            clearTimeout(timer);
-            if (!response.ok) return;
-            const data = await response.json();
-            if (!data || data.error) return;
-            stopPolling();
-            setView({ status: 'checked', data, updated: true });
-          } catch {
-            // Server not up yet; keep polling.
-          }
-        }, 3000);
-      }, [stopPolling]);
 
       const update = useCallback(async () => {
         if (!window.confirm(t('updateConfirm'))) return;
@@ -163,9 +132,6 @@ window.__ModuleLoader__.load({
               } else if (event.type === 'done') {
                 terminal = { kind: 'done', message: event.message };
                 break;
-              } else if (event.type === 'restart') {
-                terminal = { kind: 'restart', logPath: event.logPath };
-                break;
               }
             }
             if (terminal || done) break;
@@ -174,23 +140,12 @@ window.__ModuleLoader__.load({
             setView({ status: 'updateError', message: terminal.message });
             return;
           }
-          if (terminal?.kind === 'restart') {
-            setView({ status: 'restarting', logPath: terminal.logPath });
-            waitForServer();
-            return;
-          }
           setView({ status: 'updated', message: terminal?.message || t('updated') });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          if (/failed to fetch|terminated|network|abort|fetch/i.test(message)) {
-            // The connection dropped mid-stream: the server is likely restarting.
-            setView({ status: 'restarting', logPath: null });
-            waitForServer();
-            return;
-          }
           setView({ status: 'updateError', message });
         }
-      }, [t, waitForServer]);
+      }, [t]);
 
       const statusStyle = {
         marginLeft: '8px',
@@ -204,7 +159,7 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-state-error-primary, #dc2626)',
       };
 
-      const busy = view.status === 'checking' || view.status === 'updating' || view.status === 'restarting';
+      const busy = view.status === 'checking' || view.status === 'updating';
 
       let statusNode = null;
       if (view.status === 'checked') {
@@ -240,7 +195,7 @@ window.__ModuleLoader__.load({
         statusNode = React.createElement(
           'span',
           { role: 'status', style: statusStyle },
-          view.message || t('updated'),
+          view.message || t('restartManual'),
         );
       }
 
@@ -290,23 +245,6 @@ window.__ModuleLoader__.load({
                   },
                 },
                 view.logs.map((line, index) => React.createElement('div', { key: index }, line)),
-              )
-            : null,
-        );
-      } else if (view.status === 'restarting') {
-        progressNode = React.createElement(
-          'div',
-          { style: { display: 'block', marginLeft: '8px' } },
-          React.createElement(
-            'span',
-            { role: 'status', style: statusStyle },
-            t('restarting'),
-          ),
-          view.logPath
-            ? React.createElement(
-                'div',
-                { style: { ...statusStyle, marginTop: '2px', wordBreak: 'break-all' } },
-                `日志：${view.logPath}`,
               )
             : null,
         );

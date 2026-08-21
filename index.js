@@ -14,11 +14,9 @@
  * repository archive for the configured branch, extracts it with tar,
  * overlays it onto the harness root with robocopy (preserving node_modules,
  * .git and the local directories listed in `keep`), runs `pnpm install` and
- * `pnpm run build`, and finally restarts the running dsh server through a
- * detached bootstrap script that waits for this process to exit and then
- * relaunches `pnpm dsh web`. Progress is streamed back as newline-delimited
- * JSON. When `restart` is false the update stops after the build and asks the
- * user to restart manually.
+ * `pnpm run build`, and finally reports that the user must restart dsh
+ * manually for the new code to take effect. Progress is streamed back as
+ * newline-delimited JSON.
  */
 
 import { spawn } from 'node:child_process'
@@ -66,12 +64,7 @@ function mirrorConfig(config) {
   }
 }
 
-/**
- * Directories that are never part of the upstream source and must survive an
- * overlay. `node_modules` and `.git` always qualify; users who keep local
- * plugin directories inside the harness checkout add them via the `keep`
- * config option.
- */
+/** Local directories that are never part of the upstream source and must survive an overlay. */
 const DEFAULT_KEEP = [
   'node_modules',
   '.git',
@@ -811,54 +804,6 @@ function lastLines(lines, count = 6) {
   return tail.length > 0 ? tail.join(' | ') : '无输出'
 }
 
-/**
- * Restart bootstrap: waits for the current dsh process to exit, then relaunches
- * `pnpm dsh web` from the harness root with output appended to the log file.
- */
-function restartScriptSource() {
-  if (process.platform === 'win32') {
-    return [
-      '@echo off',
-      'setlocal',
-      'set "TARGET_PID=%~1"',
-      'set "INSTALL_DIR=%~2"',
-      'set "PNPM=%~3"',
-      'set "LOG=%~4"',
-      ':wait',
-      'tasklist /FI "PID eq %TARGET_PID%" 2>nul | findstr /i "%TARGET_PID%" >nul',
-      'if not errorlevel 1 (',
-      '  timeout /t 1 /nobreak >nul',
-      '  goto wait',
-      ')',
-      'cd /d "%INSTALL_DIR%"',
-      'echo [dsh-check-version] relaunch dsh web >> "%LOG%"',
-      'call "%PNPM%" dsh web >> "%LOG%" 2>&1',
-      '',
-    ].join('\r\n')
-  }
-  return [
-    '#!/bin/sh',
-    'TARGET_PID="$1"',
-    'INSTALL_DIR="$2"',
-    'PNPM="$3"',
-    'LOG="$4"',
-    'while kill -0 "$TARGET_PID" 2>/dev/null; do sleep 1; done',
-    'cd "$INSTALL_DIR" || exit 1',
-    '{',
-    '  echo "[dsh-check-version] relaunch dsh web"',
-    '  "$PNPM" dsh web',
-    '} >> "$LOG" 2>&1',
-    '',
-  ].join('\n')
-}
-
-/** Spawn a fully detached process that keeps running after this process exits. */
-function spawnDetached(file, args) {
-  const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true })
-  child.unref()
-  return child
-}
-
 /** Write one NDJSON event to the response, ignoring a closed socket. */
 function sendEvent(res, payload) {
   if (res.destroyed || res.writableEnded) return
@@ -874,8 +819,8 @@ let updateRunning = false
 /**
  * POST /api/dsh-check-version/update
  * Streams NDJSON events: step/progress for pipeline position, log for command
- * output, error for failures, done when restart is disabled, and restart just
- * before the process exits to relaunch the server.
+ * output, error for failures, and done when the update has finished (the user
+ * is asked to restart dsh manually).
  */
 async function handleUpdate(ctx, config, req, res) {
   if (req.method !== 'POST') {
@@ -973,30 +918,16 @@ async function handleUpdate(ctx, config, req, res) {
     }
     send({ type: 'progress', id: 'build', percent: 97, message: '构建完成' })
 
-    if (config.restart === false) {
-      send({ type: 'done', message: '更新完成（未自动重启），请手动重启 dsh 服务' })
-      updateRunning = false
-      try {
-        res.end()
-      } catch {
-        // Already closed.
-      }
-      return
-    }
-
-    send({ type: 'step', id: 'restart', message: '更新完成，正在重启服务…', percent: 99 })
-    const logPath = join(tempDir, 'restart.log')
-    const scriptPath = join(tempDir, process.platform === 'win32' ? 'restart.cmd' : 'restart.sh')
-    await writeFile(scriptPath, restartScriptSource())
-    const args = [scriptPath, String(process.pid), installDir, pnpmCommand, logPath]
-    if (process.platform === 'win32') {
-      spawnDetached('cmd.exe', ['/c', ...args])
-    } else {
-      spawnDetached('/bin/sh', args)
-    }
-    send({ type: 'restart', message: '服务即将重启，请稍候…', logPath })
+    // The update never restarts the server itself: killing the running dsh
+    // process and relaunching it from a detached bootstrap proved unreliable.
+    // Tell the user to restart manually so the new code is picked up.
+    send({ type: 'done', message: '更新完成，请手动重启 dsh 服务以生效' })
     updateRunning = false
-    setTimeout(() => process.exit(0), 800)
+    try {
+      res.end()
+    } catch {
+      // Already closed.
+    }
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error))
   }

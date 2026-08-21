@@ -17,9 +17,9 @@
 3. **覆盖安装**（使用 `robocopy`）：把新源码覆盖到安装目录，同时**保留本地目录**（默认含 `node_modules`、`.git`；你自己的本地插件目录用 `keep` 配置，见下文）。
 4. **安装依赖**：`pnpm install`。
 5. **构建**：`pnpm run build`。
-6. **自动重启**：通过一个脱离当前进程的引导脚本，等当前 dsh 进程退出后重新执行 `pnpm dsh web`（输出写入系统临时目录下的 `restart.log`）。
+6. **提示手动重启**：更新完成**不会自动重启服务**，设置页会提示你**手动重启 dsh 服务**以让新代码生效。
 
-每一步的进度会实时显示在设置页（进度条 + 最近几行命令输出）；服务重启后页面会自动重新检查版本。
+每一步的进度会实时显示在设置页（进度条 + 最近几行命令输出）。
 
 > 更新要求安装目录本身是 **dsh 源码根目录**（根 `package.json` 的 `name` 为 `@deepseek-ai/dsh-root`）。更新只覆盖上游源码文件，`node_modules` 与本地自定义目录不受影响；如果本地改动过上游文件，会被新版覆盖。
 
@@ -76,8 +76,6 @@ pnpm dsh plugin --profile web remove dsh-check-version
     # 覆盖安装时额外保留的目录（相对 installDir 的路径，追加到默认保留列表）
     # 例：keep: ['my-plugins', 'config-backup']
     keep: []
-    # 更新完成后是否自动重启服务，默认 true；设为 false 时更新完只提示手动重启
-    restart: true
 ```
 
 ## 说明
@@ -86,7 +84,7 @@ pnpm dsh plugin --profile web remove dsh-check-version
 - 镜像下载优先直连（ghproxy 类镜像国内直连即可），失败再走系统代理；GitHub 本体下载则优先走系统代理（Clash 等）。
 - 未配置 `githubToken` 时使用 GitHub 公开 API。频繁点击可能触发 GitHub 的速率限制。
 - 更新流程中 `pnpm install` / `pnpm run build` 在服务进程内执行，期间设置页会显示实时进度；如果安装或构建失败，页面会显示错误信息，服务不会重启，可修复后重试。
-- 重启前的引导脚本与更新日志位于系统临时目录（形如 `%TEMP%\dsh-update-*`），页面会展示日志路径。
+- 更新完成后**不会自动重启服务**，设置页会提示你手动重启 dsh 服务以生效。
 
 ## 许可证
 

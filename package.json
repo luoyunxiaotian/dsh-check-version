@@ -1,6 +1,6 @@
 {
   "name": "dsh-check-version",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "DeepSeek Harness plugin that adds a 'Check version' button and a one-click self-update in Web Settings to keep the installed source in sync with the latest GitHub branch, with China-friendly mirror fallbacks.",
   "type": "module",
   "main": "./index.js",
